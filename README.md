@@ -25,7 +25,7 @@ npm run preview
 
 You can also double-click `start.cmd` or `build.cmd` on Windows. With pnpm installed, use `pnpm install`, `pnpm dev`, and `pnpm build` instead.
 
-`dist/` is a static deployable site — no backend, database, API keys, or maps are required. The root `netlify.toml` configures the existing Netlify site to run `npm run build` and publish `dist/`, as long as the files are committed at the repository root and the site's production branch is connected. Serve it with HTTPS and appropriate caching. The app is not currently a native Android APK.
+`dist/` is a static deployable site — no backend, database, or maps are required. The optional address autocomplete feature requires a Geoapify browser API key. The root `netlify.toml` configures the existing Netlify site to run `npm run build` and publish `dist/`, as long as the files are committed at the repository root and the site's production branch is connected. Serve it with HTTPS and appropriate caching. The app is not currently a native Android APK.
 
 ## How recording works
 
@@ -36,6 +36,17 @@ You can also double-click `start.cmd` or `build.cmd` on Windows. With pnpm insta
 5. Stop when the job is actually finished. If the completed capture is over the selected upload size, use **Compress** on its result card; otherwise review, share, or download it directly.
 
 **Expected recording size is only an estimate.** The selected size is an output/upload target, not a capture timer. In Settings choose 30–90 MB in 10 MB increments (90 MB by default). The app uses decimal MB when deciding whether compression is required.
+
+## Optional address autocomplete (v2.2.1)
+
+1. Create a Geoapify API key at https://myprojects.geoapify.com/ and restrict it to your deployed website (and your local development origin if needed).
+2. Set `VITE_GEOAPIFY_API_KEY` in Netlify's build environment, then redeploy. For local development, copy `.env.example` to `.env.local`, fill in the key and restart Vite.
+3. Open **Settings → Address and location → Address autocomplete** and enable it. The setting is off by default and saved per device.
+4. Edit the address reference and type at least four characters in Street / location. After a 500 ms pause, up to five US street-address suggestions appear. Select one to populate the street, city, state and ZIP. Job reference and notes remain unchanged.
+
+All address fields remain editable. If the key is missing, the network fails, or no matching address is found, enter the address manually. Typed street queries are sent to Geoapify only when the option is enabled; no video, job reference or notes are sent by this feature. The key is browser-visible, not a server secret; use domain restrictions and monitor your usage.
+
+The header and Settings drawer also account for iPhone safe-area insets in Safari and standalone Home Screen mode. Verify both orientations on a physical iPhone after deployment.
 
 ## Remember camera ON / OFF between visits
 
@@ -77,7 +88,8 @@ The compact camera preview uses viewport-aware sizing, with address details imme
 ## Source layout
 
 - `src/App.vue`: one-screen capture workflow, file compression controls, status feedback.
-- `src/components/AddressCard.vue`: persistent address reference and editable notes.
+- `src/components/AddressCard.vue`: persistent address reference, optional autocomplete and editable notes.
+- `src/lib/addressAutocomplete.js`: Geoapify address search and structured field mapping.
 - `src/components/SettingsPanel.vue`: camera, length, bitrate, and conversion presets.
 - `src/components/ResultCard.vue`: format/size checks, review, share and download.
 - `src/composables/useRecorder.js`: live camera, uncapped video encoding, pause/resume, torch, zoom and finalization.
@@ -88,7 +100,7 @@ The compact camera preview uses viewport-aware sizing, with address details imme
 
 ## Privacy and resource limits
 
-Nothing is uploaded to a server. Videos remain in browser memory until saved, discarded, or the tab closes. Large videos can cause memory pressure on mobile; keep uploads reasonably sized and avoid re-encoding huge files in split-screen. Address data is never written into the video or sent remotely. The app is not designed for unattended/background recording.
+Videos are not uploaded to a server by this application. They remain in browser memory until saved, discarded, or the tab closes. Large videos can cause memory pressure on mobile; keep uploads reasonably sized and avoid re-encoding huge files in split-screen. Address data is not written into the video. When optional autocomplete is enabled, the typed street query is sent to Geoapify; otherwise address data stays local. The app is not designed for unattended/background recording.
 
 ## Add to Android Home Screen
 

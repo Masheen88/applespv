@@ -625,7 +625,7 @@ onBeforeUnmount(() => {
           </section>
 
           <!-- Address is not part of a hidden tab and never replaces the camera. -->
-          <AddressCard :address="settings.address" />
+          <AddressCard :address="settings.address" :autocomplete-enabled="settings.addressAutocomplete" />
 
           <p v-if="!capture.secure || !capture.supported || capture.error.value" class="feedback-error" role="alert">
             <CircleAlert :size="16" class="shrink-0" />

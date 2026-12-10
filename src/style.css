@@ -504,3 +504,34 @@ body {
   .camera-primary:not(.camera-immersive).camera-off-with-take .camera-placeholder > div:first-child { display: none; }
   .camera-primary:not(.camera-immersive).camera-off-with-take .camera-placeholder > div:nth-child(2) { display: none; }
 }
+
+/* iOS standalone uses viewport-fit=cover and a translucent status bar.
+   Keep the top menu and teleported settings controls outside the unsafe area. */
+.app-header {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+.app-header .icon-button, .settings-safe-panel .icon-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.settings-safe-panel {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  max-height: 100dvh;
+}
+.address-suggestion {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  width: 100%;
+  min-height: 44px;
+  padding: .75rem;
+  text-align: left;
+  font-size: .875rem;
+  border-bottom: 1px solid #2b394c;
+}
+.address-suggestion:last-child { border-bottom: 0; }
+.address-suggestion:hover, .address-suggestion:focus-visible { background: #24364a; }

@@ -18,6 +18,8 @@ export const DEFAULT_SETTINGS = {
   manualKbps: 1200,
   convertResolution: '1280x720',
   dark: true,
+  // Address searches are opt-in because queries leave the device.
+  addressAutocomplete: false,
   address: { street: '', city: '', region: '', postal: '', reference: '', notes: '' },
 };
 
@@ -37,6 +39,7 @@ export function readLocalSettings(storage) {
     uploadLimitMB: normalizeUploadLimitMB(saved.uploadLimitMB),
     rememberCameraState: saved.rememberCameraState === true,
     autoOpenCamera: saved.rememberCameraState === true && saved.autoOpenCamera === true,
+    addressAutocomplete: saved.addressAutocomplete === true,
     address: { ...DEFAULT_SETTINGS.address, ...address },
   };
 }
@@ -45,6 +48,7 @@ export function writeLocalSettings(storage, settings) {
   try {
     storage?.setItem(SETTINGS_KEY, JSON.stringify({
       ...settings,
+      addressAutocomplete: settings.addressAutocomplete === true,
       uploadLimitMB: normalizeUploadLimitMB(settings.uploadLimitMB),
       rememberCameraState: settings.rememberCameraState === true,
       autoOpenCamera: settings.rememberCameraState === true && settings.autoOpenCamera === true,

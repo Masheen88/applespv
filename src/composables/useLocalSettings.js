@@ -8,7 +8,7 @@ export function useLocalSettings() {
   // Earlier saved preferences continue to work after a Netlify deployment.
   const settings = reactive(readLocalSettings(storage));
 
-  // Deliberately store address + UI preferences locally, never upload them.
+  // Persist address and UI preferences locally. Opt-in search is handled separately.
   watch(settings, () => {
     writeLocalSettings(storage, settings);
   }, { deep: true });

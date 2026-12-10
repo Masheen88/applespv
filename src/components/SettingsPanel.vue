@@ -22,14 +22,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', handleKey));
   <Teleport to="body">
     <div v-if="open" class="fixed inset-0 z-50 flex justify-end">
       <button type="button" class="absolute inset-0 bg-black/70 backdrop-blur-[3px]" aria-label="Close settings" @click="emit('close')" />
-      <aside class="relative flex h-full w-full max-w-md flex-col border-l border-edge bg-panel shadow-soft" role="dialog" aria-modal="true" aria-label="Recording settings">
-        <div class="flex items-center gap-2.5 border-b border-edge px-4 py-3.5">
+      <aside class="settings-safe-panel relative flex h-full w-full max-w-md flex-col border-l border-edge bg-panel shadow-soft" role="dialog" aria-modal="true" aria-label="Recording settings">
+        <div class="shrink-0 flex items-center gap-2.5 border-b border-edge px-4 py-3.5">
           <Settings2 :size="20" class="text-mint" />
           <div class="flex-1"><h2 class="text-base font-bold text-white">Capture settings</h2><p class="text-xs text-slate-400">Preferences saved on this device</p></div>
           <button type="button" class="icon-button" aria-label="Close settings" @click="emit('close')"><X :size="19" /></button>
         </div>
 
-        <div class="flex-1 space-y-5 overflow-y-auto px-4 py-5 pb-10">
+        <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5 pb-10">
           <section class="space-y-3">
             <div class="flex items-center gap-2 text-slate-200 font-semibold text-sm"><Gauge :size="17" class="text-mint" /> Recording quality <HelpTip label="How the recording size estimate works" message="Auto mode picks a bitrate based on your planned duration. It does not stop or truncate a recording at the selected upload size. Actual size may differ because mobile encoders can ignore bitrate requests. Oversized completed recordings can be compressed in one pass." /></div>
             <label class="field">Maximum upload size
@@ -102,6 +102,18 @@ onBeforeUnmount(() => document.removeEventListener('keydown', handleKey));
 
           </section>
 
+          <div class="h-px bg-edge" />
+          <!-- Address searches are optional; manual entry always remains available. -->
+          <section class="space-y-3">
+            <h3 class="text-sm font-semibold text-white">Address and location</h3>
+            <label class="flex items-center justify-between gap-3 rounded-xl border border-edge px-3 py-3 text-sm text-slate-300">
+              <span class="min-w-0">
+                <span class="block font-medium text-white">Address autocomplete</span>
+                <span class="block mt-1 text-xs text-slate-400">Suggest US street addresses as you type. Typed address searches are sent to Geoapify.</span>
+              </span>
+              <input v-model="settings.addressAutocomplete" type="checkbox" role="switch" class="settings-switch" />
+            </label>
+          </section>
           <div class="h-px bg-edge" />
           <section class="space-y-2">
             <div class="flex items-center gap-2"><h3 class="text-sm font-semibold text-white">Video compression</h3><HelpTip label="Single-pass video compression" message="This sets the maximum resolution, not a fixed output. The compressor automatically lowers resolution and frame rate for longer videos to target below the selected upload size in one pass. Keep the app open; converting a large video usually takes roughly as long as playing it. Strict size cannot be guaranteed if the browser ignores the bitrate." /></div>

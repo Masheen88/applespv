@@ -1,11 +1,65 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { searchAddresses } from '../lib/addressAutocomplete.js';
 import { Check, Clipboard, ChevronDown, MapPin, Pencil, X } from 'lucide-vue-next';
 
-const props = defineProps({ address: { type: Object, required: true } });
+const props = defineProps({ address: { type: Object, required: true }, autocompleteEnabled: Boolean });
 const editing = ref(false);
 const expanded = ref(false);
 const copied = ref(false);
+const suggestions = ref([]);
+const searchStatus = ref('');
+const apiKey = import.meta.env.VITE_GEOAPIFY_API_KEY;
+let timer;
+let controller;
+let generation = 0;
+
+// Invalidate old requests when typing, closing the editor, or disabling search.
+function clearSearch() {
+  generation += 1;
+  clearTimeout(timer);
+  controller?.abort();
+  controller = undefined;
+  suggestions.value = [];
+  searchStatus.value = '';
+}
+
+function onStreetInput(event) {
+  const query = event.target.value;
+  clearSearch();
+  if (!props.autocompleteEnabled || query.trim().length < 4) return;
+  if (!apiKey) {
+    searchStatus.value = 'Address search is not configured. Enter the address manually.';
+    return;
+  }
+  const requestGeneration = generation;
+  searchStatus.value = 'Searching addresses…';
+  // Debounce typing to reduce requests and avoid stale results.
+  timer = setTimeout(async () => {
+    controller = new AbortController();
+    try {
+      const results = await searchAddresses(query, { apiKey, signal: controller.signal });
+      if (generation !== requestGeneration) return;
+      suggestions.value = results;
+      searchStatus.value = results.length ? '' : 'No matching street addresses. Enter the address manually.';
+    } catch (error) {
+      if (generation !== requestGeneration || error.name === 'AbortError') return;
+      searchStatus.value = 'Address lookup unavailable. Enter the address manually.';
+    }
+  }, 500);
+}
+
+function selectAddress(suggestion) {
+  // Only update location fields; keep notes and job reference untouched.
+  const { street, city, region, postal } = suggestion;
+  Object.assign(props.address, { street, city, region, postal });
+  clearSearch();
+}
+
+watch([editing, () => props.autocompleteEnabled], ([isEditing, enabled]) => {
+  if (!isEditing || !enabled) clearSearch();
+}, { flush: 'sync' });
+onBeforeUnmount(clearSearch);
 
 const headline = computed(() => props.address.street || 'No address entered');
 const subline = computed(() => [props.address.city, props.address.region, props.address.postal].filter(Boolean).join(', ') || 'Tap Edit to add a location reference');
@@ -55,9 +109,21 @@ async function copyAddress() {
     </div>
 
     <form v-if="editing" class="grid grid-cols-2 gap-2.5 mt-3" @submit.prevent="editing = false">
-      <label class="field col-span-2">Street / location
-        <input v-model="address.street" placeholder="123 Main St" autocomplete="street-address" />
-      </label>
+      <div class="col-span-2 min-w-0 space-y-2">
+        <label class="field">Street / location
+          <input v-model="address.street" placeholder="123 Main St" :autocomplete="autocompleteEnabled ? 'off' : 'street-address'" @input="onStreetInput" @keydown.esc.stop.prevent="clearSearch" />
+        </label>
+        <template v-if="autocompleteEnabled">
+          <p v-if="searchStatus" role="status" class="text-xs text-slate-400">{{ searchStatus }}</p>
+          <div v-if="suggestions.length" class="rounded-xl border border-edge bg-panel overflow-hidden" aria-label="Suggested addresses">
+            <button v-for="(suggestion, index) in suggestions" :key="index" type="button" class="address-suggestion" @click="selectAddress(suggestion)">
+              <MapPin :size="16" class="shrink-0 text-mint" />
+              <span class="min-w-0 break-words">{{ suggestion.label }}</span>
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-400">Address search by <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer" class="underline">Geoapify</a> · Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" class="underline">OpenStreetMap contributors</a></p>
+        </template>
+      </div>
       <label class="field col-span-2 sm:col-span-1">City
         <input v-model="address.city" placeholder="City" autocomplete="address-level2" />
       </label>
