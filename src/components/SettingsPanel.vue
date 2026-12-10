@@ -109,7 +109,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', handleKey));
             <label class="flex items-center justify-between gap-3 rounded-xl border border-edge px-3 py-3 text-sm text-slate-300">
               <span class="min-w-0">
                 <span class="block font-medium text-white">Address autocomplete</span>
-                <span class="block mt-1 text-xs text-slate-400">Suggest US street addresses as you type. Typed address searches are sent to Geoapify.</span>
+                <span class="block mt-1 text-xs text-slate-400">Suggest Tennessee street addresses and fill all four location fields with one tap. Typed address searches are sent to Geoapify.</span>
               </span>
               <input v-model="settings.addressAutocomplete" type="checkbox" role="switch" class="settings-switch" />
             </label>

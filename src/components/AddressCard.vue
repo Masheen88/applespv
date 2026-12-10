@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
-import { searchAddresses } from '../lib/addressAutocomplete.js';
+import { searchAddresses, applyAddressSelection } from '../lib/addressAutocomplete.js';
 import { Check, Clipboard, ChevronDown, MapPin, Pencil, X } from 'lucide-vue-next';
 
 const props = defineProps({ address: { type: Object, required: true }, autocompleteEnabled: Boolean });
@@ -8,6 +8,8 @@ const editing = ref(false);
 const expanded = ref(false);
 const copied = ref(false);
 const suggestions = ref([]);
+const streetInput = ref(null);
+const addressSelected = ref(false);
 const searchStatus = ref('');
 const apiKey = import.meta.env.VITE_GEOAPIFY_API_KEY;
 let timer;
@@ -26,6 +28,7 @@ function clearSearch() {
 
 function onStreetInput(event) {
   const query = event.target.value;
+  addressSelected.value = false;
   clearSearch();
   if (!props.autocompleteEnabled || query.trim().length < 4) return;
   if (!apiKey) {
@@ -33,7 +36,7 @@ function onStreetInput(event) {
     return;
   }
   const requestGeneration = generation;
-  searchStatus.value = 'Searching addresses…';
+  searchStatus.value = 'Searching Tennessee addresses…';
   // Debounce typing to reduce requests and avoid stale results.
   timer = setTimeout(async () => {
     controller = new AbortController();
@@ -41,7 +44,7 @@ function onStreetInput(event) {
       const results = await searchAddresses(query, { apiKey, signal: controller.signal });
       if (generation !== requestGeneration) return;
       suggestions.value = results;
-      searchStatus.value = results.length ? '' : 'No matching street addresses. Enter the address manually.';
+      searchStatus.value = results.length ? '' : 'No complete Tennessee address found. Try adding a city or ZIP, or enter manually.';
     } catch (error) {
       if (generation !== requestGeneration || error.name === 'AbortError') return;
       searchStatus.value = 'Address lookup unavailable. Enter the address manually.';
@@ -51,13 +54,18 @@ function onStreetInput(event) {
 
 function selectAddress(suggestion) {
   // Only update location fields; keep notes and job reference untouched.
-  const { street, city, region, postal } = suggestion;
-  Object.assign(props.address, { street, city, region, postal });
+  applyAddressSelection(props.address, suggestion);
   clearSearch();
+  addressSelected.value = true;
+  // Dismiss the mobile keyboard only after the tap has populated every field.
+  streetInput.value?.blur();
 }
 
 watch([editing, () => props.autocompleteEnabled], ([isEditing, enabled]) => {
-  if (!isEditing || !enabled) clearSearch();
+  if (!isEditing || !enabled) {
+    clearSearch();
+    addressSelected.value = false;
+  }
 }, { flush: 'sync' });
 onBeforeUnmount(clearSearch);
 
@@ -111,27 +119,32 @@ async function copyAddress() {
     <form v-if="editing" class="grid grid-cols-2 gap-2.5 mt-3" @submit.prevent="editing = false">
       <div class="col-span-2 min-w-0 space-y-2">
         <label class="field">Street / location
-          <input v-model="address.street" placeholder="123 Main St" :autocomplete="autocompleteEnabled ? 'off' : 'street-address'" @input="onStreetInput" @keydown.esc.stop.prevent="clearSearch" />
+          <input ref="streetInput" v-model="address.street" :placeholder="autocompleteEnabled ? 'Start typing a Tennessee address' : '123 Main St'" :autocomplete="autocompleteEnabled ? 'off' : 'street-address'" @input="onStreetInput" @keydown.esc.stop.prevent="clearSearch" />
         </label>
         <template v-if="autocompleteEnabled">
+          <p v-if="addressSelected" role="status" class="flex items-center gap-1.5 text-xs text-mint"><Check :size="15" /> Address filled in. Review or tap Done.</p>
           <p v-if="searchStatus" role="status" class="text-xs text-slate-400">{{ searchStatus }}</p>
-          <div v-if="suggestions.length" class="rounded-xl border border-edge bg-panel overflow-hidden" aria-label="Suggested addresses">
-            <button v-for="(suggestion, index) in suggestions" :key="index" type="button" class="address-suggestion" @click="selectAddress(suggestion)">
+          <div v-if="suggestions.length" class="rounded-xl border border-edge bg-panel overflow-hidden" aria-label="Suggested Tennessee addresses">
+            <button v-for="suggestion in suggestions" :key="suggestion.label" type="button" class="address-suggestion" @mousedown.prevent @click="selectAddress(suggestion)">
               <MapPin :size="16" class="shrink-0 text-mint" />
-              <span class="min-w-0 break-words">{{ suggestion.label }}</span>
+              <span class="min-w-0 flex-1 break-words">
+                <span class="block font-semibold text-white">{{ suggestion.street }}</span>
+                <span class="block mt-0.5 text-xs text-slate-400">{{ suggestion.city }}, {{ suggestion.region }} {{ suggestion.postal }}</span>
+              </span>
+              <ChevronDown :size="16" class="-rotate-90 shrink-0 text-slate-400" />
             </button>
           </div>
           <p class="text-[11px] text-slate-400">Address search by <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer" class="underline">Geoapify</a> · Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" class="underline">OpenStreetMap contributors</a></p>
         </template>
       </div>
       <label class="field col-span-2 sm:col-span-1">City
-        <input v-model="address.city" placeholder="City" autocomplete="address-level2" />
+        <input v-model="address.city" @input="addressSelected = false" placeholder="City" autocomplete="address-level2" />
       </label>
       <label class="field">State / region
-        <input v-model="address.region" placeholder="TN" autocomplete="address-level1" />
+        <input v-model="address.region" @input="addressSelected = false" placeholder="TN" autocomplete="address-level1" />
       </label>
       <label class="field">ZIP / postal
-        <input v-model="address.postal" placeholder="Postal code" autocomplete="postal-code" />
+        <input v-model="address.postal" @input="addressSelected = false" placeholder="Postal code" autocomplete="postal-code" />
       </label>
       <label class="field">Job / reference ID
         <input v-model="address.reference" placeholder="Optional" />

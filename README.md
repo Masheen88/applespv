@@ -37,12 +37,12 @@ You can also double-click `start.cmd` or `build.cmd` on Windows. With pnpm insta
 
 **Expected recording size is only an estimate.** The selected size is an output/upload target, not a capture timer. In Settings choose 30–90 MB in 10 MB increments (90 MB by default). The app uses decimal MB when deciding whether compression is required.
 
-## Optional address autocomplete (v2.2.1)
+## Optional Tennessee address autocomplete (v2.2.2)
 
 1. Create a Geoapify API key at https://myprojects.geoapify.com/ and restrict it to your deployed website (and your local development origin if needed).
 2. Set `VITE_GEOAPIFY_API_KEY` in Netlify's build environment, then redeploy. For local development, copy `.env.example` to `.env.local`, fill in the key and restart Vite.
 3. Open **Settings → Address and location → Address autocomplete** and enable it. The setting is off by default and saved per device.
-4. Edit the address reference and type at least four characters in Street / location. After a 500 ms pause, up to five US street-address suggestions appear. Select one to populate the street, city, state and ZIP. Job reference and notes remain unchanged.
+4. Edit the address reference and type at least four characters in Street / location. After a 500 ms pause, up to five complete Tennessee street-address suggestions appear. Tap one to populate the street, city, state (TN) and ZIP, dismiss the keyboard, and review the filled fields. The app discovers the Tennessee boundary once per page session, falls back to a regional rectangle if necessary, and rejects non-Tennessee or incomplete results. Job reference and notes remain unchanged.
 
 All address fields remain editable. If the key is missing, the network fails, or no matching address is found, enter the address manually. Typed street queries are sent to Geoapify only when the option is enabled; no video, job reference or notes are sent by this feature. The key is browser-visible, not a server secret; use domain restrictions and monitor your usage.
 
