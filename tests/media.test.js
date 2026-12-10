@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AUTO_BITRATE_BUDGET_BYTES, LIMIT_BYTES, extensionForMime, estimateSizeBytes,
+  AUTO_BITRATE_BUDGET_BYTES, LIMIT_BYTES, UPLOAD_LIMIT_OPTIONS, uploadLimitBytes, extensionForMime, estimateSizeBytes,
   formatBytes, formatDuration, pickRecordingMime, preferredMime, safeFileName,
   scaledDimensions, suggestedVideoBitrate,
 } from '../src/lib/media.js';
 
-test('uses a conservative decimal 50 MB output target without a recording cutoff', () => {
-  assert.equal(LIMIT_BYTES, 50_000_000);
+test('uses a conservative decimal 90 MB output target without a recording cutoff', () => {
+  assert.equal(LIMIT_BYTES, 90_000_000);
   assert.ok(AUTO_BITRATE_BUDGET_BYTES < LIMIT_BYTES);
 });
 test('calculates smaller bitrate for longer planned recording', () => {
@@ -46,4 +46,13 @@ test('older iOS MediaRecorder without isTypeSupported does not crash', () => {
     if (previous === undefined) delete globalThis.MediaRecorder;
     else globalThis.MediaRecorder = previous;
   }
+});
+
+test('all seven upload targets drive recording bitrate and use decimal bytes', () => {
+  for (const limit of UPLOAD_LIMIT_OPTIONS) {
+    assert.equal(uploadLimitBytes(limit), limit * 1_000_000);
+    assert.ok(estimateSizeBytes(300, suggestedVideoBitrate(5, true, limit)) < uploadLimitBytes(limit));
+  }
+  assert.ok(suggestedVideoBitrate(5, true, 90) > suggestedVideoBitrate(5, true, 30));
+  for (const invalid of [null, 0, 100, '30', 35, NaN]) assert.equal(uploadLimitBytes(invalid), 90_000_000);
 });

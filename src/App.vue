@@ -34,11 +34,14 @@ import {
   extensionForMime,
   formatBytes,
   formatDuration,
-  LIMIT_BYTES,
+  uploadLimitBytes,
   estimateSizeBytes,
 } from "./lib/media.js";
 
+import { rememberCameraChoice, setRememberCameraState } from "./lib/localSettings.js";
+
 const settings = useLocalSettings();
+const limitBytes = computed(() => uploadLimitBytes(settings.uploadLimitMB));
 const capture = useRecorder(settings);
 const compressor = useCompressor(settings);
 const settingsOpen = ref(false);
@@ -49,6 +52,7 @@ const compressionArea = ref(null);
 const immersive = ref(false);
 const pendingAction = ref(null); // 'reset' or 'replace' — confirmation protects unsaved footage.
 const isFinalizing = computed(() => capture.status.value === "finalizing");
+const settingsLocked = computed(() => recording.value || isFinalizing.value || compressor.busy.value || capture.status.value === "loading");
 const hasTake = computed(
   () => recording.value || !!capture.result.value || capture.elapsed.value > 0,
 );
@@ -147,24 +151,6 @@ const estimatedBytes = computed(() =>
     capture.hasAudio.value,
   ),
 );
-const statusText = computed(
-  () =>
-    ({
-      idle: "Camera off",
-      loading: "Opening camera…",
-      ready: "Camera ready",
-      recording: "Recording + encoding",
-      paused: "Paused",
-      finalizing: "Finalizing video…",
-    })[capture.status.value] || "Ready",
-);
-const statusColor = computed(() =>
-  capture.status.value === "recording"
-    ? "text-red-300"
-    : capture.status.value === "ready"
-      ? "text-mint"
-      : "text-slate-400",
-);
 const canStart = computed(
   () => cameraEnabled.value && capture.status.value === "ready",
 );
@@ -179,27 +165,42 @@ async function openCamera() {
   await capture.enableCamera();
   // Only remember ON after a camera stream actually opens successfully.
   // Permission-denied attempts must not silently become a persistent ON state.
-  if (capture.cameraStream.value) settings.autoOpenCamera = true;
+  if (capture.cameraStream.value) rememberCameraChoice(settings, true);
 }
 
 function closeCamera() {
-  // Turning the preview OFF is an explicit choice that survives a reload.
+  // Remember OFF only when the technician has opted in.
+  if (recording.value || isFinalizing.value) return;
   capture.shutCamera();
-  settings.autoOpenCamera = false;
+  rememberCameraChoice(settings, false);
 }
 
 onMounted(() => {
   // The video element is mounted before we request a live stream. An automatic
   // request might still be blocked or require a user tap (especially on iOS).
   // Never start a recording just because the technician reopened the app.
-  if (settings.autoOpenCamera && capture.supported && capture.secure) {
+  if (settings.rememberCameraState && settings.autoOpenCamera && capture.supported && capture.secure) {
     void capture.enableCamera();
   }
 });
 
+// Only restart for hardware changes; a file-size or privacy change needs no restart.
+const cameraConfig = () => JSON.stringify([settings.cameraId, settings.resolution, settings.fps, settings.microphone]);
+let initialCameraConfig = '';
+function openSettings() {
+  initialCameraConfig = cameraConfig();
+  settingsOpen.value = true;
+}
 async function applySettings() {
   settingsOpen.value = false;
-  if (cameraEnabled.value && !recording.value) await capture.enableCamera();
+  if (cameraEnabled.value && !settingsLocked.value && cameraConfig() !== initialCameraConfig) await capture.enableCamera();
+}
+async function restartCamera() {
+  await openCamera();
+  initialCameraConfig = cameraConfig();
+}
+function changeRememberCamera(enabled) {
+  setRememberCameraState(settings, enabled, cameraEnabled.value);
 }
 function pickUpload() {
   fileInput.value?.click();
@@ -266,13 +267,13 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <span class="text-[11px] text-slate-400 tabular-nums">≤ 50 MB</span>
+          <span class="text-[11px] text-slate-400 tabular-nums">≤ {{ settings.uploadLimitMB }} MB</span>
           <button
             type="button"
             class="icon-button"
             title="Settings"
             aria-label="Open settings"
-            @click="settingsOpen = true"
+            @click="openSettings"
           >
             <Settings2 :size="19" />
           </button>
@@ -288,7 +289,7 @@ onBeforeUnmount(() => {
           <section
             ref="cameraPanel"
             class="bg-panel shadow-soft border border-edge rounded-2xl overflow-hidden camera-primary"
-            :class="{ 'camera-immersive': immersive }"
+            :class="{ 'camera-immersive': immersive, 'camera-off': !cameraEnabled && !hasTake, 'camera-off-with-take': !cameraEnabled && hasTake }"
             aria-label="Live camera and recording controls"
           >
             <div
@@ -298,21 +299,10 @@ onBeforeUnmount(() => {
                 <Video :size="16" class="text-mint" />
                 <h2 class="font-semibold text-white text-sm">Live camera</h2>
               </div>
-              <div
-                class="flex items-center gap-1.5 text-[11px]"
-                :class="statusColor"
-              >
-                <span
-                  :class="[
-                    'h-1.5 w-1.5 rounded-full shrink-0',
-                    capture.status.value === 'recording'
-                      ? 'bg-red-400 animate-pulse'
-                      : cameraEnabled
-                        ? 'bg-mint'
-                        : 'bg-slate-500',
-                  ]"
-                />{{ statusText }}
-              </div>
+              <button v-if="cameraEnabled" type="button" class="button-quiet !text-slate-300 min-h-8"
+                :disabled="recording || isFinalizing" @click="closeCamera" aria-label="Turn camera off">
+                <CameraOff :size="15" /> Camera off
+              </button>
             </div>
 
             <div class="camera-wrap">
@@ -334,10 +324,9 @@ onBeforeUnmount(() => {
                 />
                 <div
                   v-if="!cameraEnabled"
-                  class="absolute inset-0 flex flex-col justify-center items-center gap-3 bg-gradient-to-br from-[#162337] to-[#0a121f] px-4 text-center"
-                  style="padding-bottom: 54px"
+                  class="camera-placeholder absolute inset-0 flex flex-col justify-center items-center gap-2 bg-gradient-to-br from-[#162337] to-[#0a121f] px-4 text-center"
                 >
-                  <div class="bg-white/5 p-3 border border-edge rounded-2xl">
+                  <div class="hidden sm:block bg-white/5 p-3 border border-edge rounded-2xl">
                     <Camera :size="28" class="text-mint" />
                   </div>
                   <div>
@@ -345,26 +334,9 @@ onBeforeUnmount(() => {
                       Camera preview
                     </p>
                     <p class="mt-1 max-w-xs text-slate-400 text-xs">
-                      Enable your camera to record a compressed video.
+                      Enable the camera when you are ready to record.
                     </p>
                   </div>
-                  <p v-if="!capture.secure" class="text-[11px] text-amber-200">
-                    Camera requires HTTPS or localhost.
-                  </p>
-                  <p
-                    v-if="!capture.supported"
-                    class="text-[11px] text-amber-200"
-                  >
-                    Use a modern Safari/Chrome browser with camera and
-                    MediaRecorder support.
-                  </p>
-                  <p
-                    v-if="capture.error.value"
-                    class="max-w-xs text-[11px] text-amber-200 leading-snug"
-                    role="alert"
-                  >
-                    {{ capture.error.value }}
-                  </p>
                   <button
                     type="button"
                     class="button-primary"
@@ -414,7 +386,7 @@ onBeforeUnmount(() => {
                           ? 'bg-red-400 animate-pulse'
                           : capture.status.value === 'paused'
                             ? 'bg-amber-300'
-                            : 'bg-mint'
+                            : cameraEnabled ? 'bg-mint' : 'bg-slate-500'
                       "
                     />
                     <span>{{
@@ -458,7 +430,7 @@ onBeforeUnmount(() => {
                   </button>
                 </div>
                 <div
-                  v-if="capture.result.value && !recording && !isFinalizing"
+                  v-if="capture.result.value && !recording && !isFinalizing && (cameraEnabled || immersive)"
                   class="camera-result-callout"
                 >
                   <span class="tabular-nums"
@@ -475,7 +447,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div
                   v-if="
-                    capture.error.value || (immersive && capture.hint.value)
+                    immersive && (capture.error.value || capture.hint.value)
                   "
                   class="camera-inline-feedback"
                   role="status"
@@ -485,6 +457,7 @@ onBeforeUnmount(() => {
 
                 <!-- Large thumb targets, never the browser's native player controls. -->
                 <div
+                  v-if="cameraEnabled || hasTake"
                   class="camera-control-dock"
                   role="group"
                   aria-label="Video recording controls"
@@ -632,18 +605,18 @@ onBeforeUnmount(() => {
                   <span class="chip"><FileVideo2 :size="13" /> {{ formatBytes(capture.bytes.value) }}</span>
                 </div>
                 <div class="flex items-center gap-1">
-                  <span class="text-[11px] text-slate-400">50 MB target</span>
-                  <HelpTip label="Recording file size" message="Recording is encoded live. The size bar is informational, not a timer or automatic cutoff. If a finished recording exceeds 50 MB, use Compress on the result card. Browser encoders may vary from the estimated bitrate." />
+                  <span class="text-[11px] text-slate-400">{{ settings.uploadLimitMB }} MB target</span>
+                  <HelpTip label="Recording file size" message="Recording is encoded live. The size bar is informational, not a timer or automatic cutoff. If a finished recording exceeds the selected target, use Compress on the result card. Browser encoders may vary from the estimated bitrate." />
                 </div>
               </div>
               <div class="bg-slate-700/70 rounded-full w-full h-1.5 overflow-hidden" role="progressbar"
                 :aria-valuenow="capture.progress.value" aria-valuemin="0" aria-valuemax="100"
-                aria-label="Encoded recording size relative to 50 MB">
-                <div :class="['h-full transition-[width] duration-500', capture.bytes.value > LIMIT_BYTES ? 'bg-amber-400' : 'bg-mint']"
+                :aria-label="`Encoded recording size relative to ${settings.uploadLimitMB} MB`">
+                <div :class="['h-full transition-[width] duration-500', capture.bytes.value > limitBytes ? 'bg-amber-400' : 'bg-mint']"
                   :style="{ width: capture.progress.value + '%' }" />
               </div>
               <div class="flex justify-between items-center gap-2 mt-1.5">
-                <span v-if="recording && capture.bytes.value > LIMIT_BYTES" class="text-[11px] text-amber-200">Over target · recording continues safely</span>
+                <span v-if="recording && capture.bytes.value > limitBytes" class="text-[11px] text-amber-200">Over target · recording continues safely</span>
                 <span v-else class="text-[11px] text-slate-500">{{ capture.hasAudio.value ? 'Mic on' : 'Mic off' }} · {{ liveFileFormat }}</span>
                 <span v-if="recording" class="text-[11px] text-slate-500">~{{ formatBytes(estimatedBytes) }} estimated</span>
                 <span v-else class="text-[11px] text-slate-500">{{ Math.round(capture.videoBps.value / 1000) }} kbps</span>
@@ -654,92 +627,21 @@ onBeforeUnmount(() => {
           <!-- Address is not part of a hidden tab and never replaces the camera. -->
           <AddressCard :address="settings.address" />
 
-          <!-- Camera options stay outside the immersive preview. The four
-               primary record actions live directly on top of the live video. -->
-          <section class="card-surface" aria-label="Additional camera options">
-            <details class="compact-disclosure">
-              <summary class="flex justify-between items-center gap-2 min-h-8">
-                <span class="flex items-center gap-2 text-sm font-semibold text-white"><Settings2 :size="16" class="text-mint" /> Camera options</span>
-                <ChevronDown :size="17" class="text-slate-400 disclosure-chevron" />
-              </summary>
-              <div class="pt-3">
-            <div class="flex flex-wrap items-center gap-2">
-              <button
-                class="button-quiet"
-                type="button"
-                :disabled="recording || isFinalizing"
-                @click="openCamera"
-              >
-                <RotateCcw :size="15" />{{
-                  cameraEnabled ? "Restart camera" : "Open camera"
-                }}
-              </button>
-              <button
-                v-if="cameraEnabled"
-                class="button-quiet"
-                type="button"
-                :disabled="recording || isFinalizing"
-                @click="closeCamera"
-              >
-                <CameraOff :size="15" /> Off
-              </button>
-              <button
-                v-if="capture.torchAvailable.value"
-                class="button-quiet"
-                type="button"
-                @click="capture.toggleTorch"
-              >
-                <Flashlight
-                  v-if="capture.torchOn.value"
-                  :size="15"
-                /><FlashlightOff v-else :size="15" />{{
-                  capture.torchOn.value ? "Torch on" : "Torch off"
-                }}
-              </button>
-            </div>
-
-            <label
-              v-if="capture.zoomRange.value"
-              class="flex items-center gap-2 mt-3 text-slate-400 text-xs"
-              ><ZoomIn :size="15" class="shrink-0" /><span class="min-w-9"
-                >{{ capture.zoom.value.toFixed(1) }}x</span
-              ><input
-                type="range"
-                class="flex-1 accent-emerald-400"
-                :min="capture.zoomRange.value.min"
-                :max="capture.zoomRange.value.max"
-                :step="capture.zoomRange.value.step || 0.1"
-                :value="capture.zoom.value"
-                @input="capture.setZoom($event.target.value)"
-            /></label>
-              </div>
-            </details>
-            <p
-              v-if="capture.error.value"
-              class="mt-3 feedback-error"
-              role="alert"
-            >
-              <CircleAlert :size="16" class="shrink-0" />{{
-                capture.error.value
-              }}
-            </p>
-            <p
-              v-if="capture.hint.value"
-              class="mt-3 feedback-note"
-              role="status"
-            >
-              <Info :size="16" class="shrink-0" />{{ capture.hint.value }}
-            </p>
-          </section>
+          <p v-if="!capture.secure || !capture.supported || capture.error.value" class="feedback-error" role="alert">
+            <CircleAlert :size="16" class="shrink-0" />
+            {{ capture.error.value || (!capture.secure ? 'Camera requires HTTPS or localhost.' : 'Use a modern Safari or Chrome browser with MediaRecorder support.') }}
+          </p>
+          <p v-if="capture.hint.value" class="feedback-note" role="status"><Info :size="16" class="shrink-0" />{{ capture.hint.value }}</p>
 
           <div ref="captureResultArea">
             <ResultCard
               :blob="capture.result.value"
+              :limitMB="settings.uploadLimitMB"
               label="aepms-capture"
-              :busy="compressor.busy.value"
+              :busy="compressor.busy.value || recording || isFinalizing"
               :notice="
-                capture.result.value && capture.result.value.size <= LIMIT_BYTES
-                  ? 'The completed recording is already within the 50 MB output target. No second compression pass is needed.'
+                capture.result.value && capture.result.value.size <= limitBytes
+                  ? `The completed recording is within the ${settings.uploadLimitMB} MB target. No compression needed.`
                   : compressor.sourceLabel.value === 'Completed recording' && compressor.result.value
                     ? 'A smaller copy is ready in the compression section. Save that version for upload; this original remains available.'
                     : ''
@@ -757,7 +659,7 @@ onBeforeUnmount(() => {
                 <FileVideo2 :size="18" class="text-mint shrink-0" />
                 <h2 class="font-bold text-white text-sm">Compress video</h2>
               </div>
-              <HelpTip label="How compression works" message="Choose an existing video, or compress a completed recording from its result card. If a file is already 50 MB or smaller, it is kept as-is. Larger videos are processed locally in one pass, at roughly playback speed. Keep the screen awake. The browser's encoder can occasionally ignore bitrate settings." />
+              <HelpTip label="How compression works" message="Choose an existing video, or compress a completed recording from its result card. If a file is already within the selected target, it is kept as-is. Larger videos are processed locally in one pass, at roughly playback speed. Keep the screen awake. The browser's encoder can occasionally ignore bitrate settings." />
             </div>
             <label for="file-input" class="sr-only">Choose a video file</label>
             <input id="file-input" ref="fileInput" class="sr-only" type="file"
@@ -780,14 +682,14 @@ onBeforeUnmount(() => {
               </div>
               <details v-if="compressor.previewUrl.value" class="compact-disclosure bg-white/[.025] rounded-lg px-2.5 py-1.5">
                 <summary class="flex justify-between items-center text-xs text-slate-400">Preview source <ChevronDown :size="15" class="disclosure-chevron" /></summary>
-                <video :src="compressor.previewUrl.value" class="bg-black rounded-lg w-full max-h-44 mt-2" controls playsinline preload="metadata" />
+                <video :src="compressor.previewUrl.value" class="bg-black rounded-lg w-full max-h-32 sm:max-h-44 mt-2" controls playsinline preload="metadata" />
               </details>
               <button type="button" class="w-full button-primary min-h-11"
                 :disabled="compressor.busy.value || compressor.readingMetadata.value || !compressor.metadata.value || recording || isFinalizing"
                 @click="compressor.convert()">
                 <LoaderCircle v-if="compressor.busy.value" :size="17" class="animate-spin" />
                 <Aperture v-else :size="16" />
-                {{ compressor.busy.value ? 'Processing video…' : compressor.file.value.size <= LIMIT_BYTES ? 'Prepare original file' : 'Compress to ≤ 50 MB' }}
+                {{ compressor.busy.value ? 'Processing video…' : compressor.file.value.size <= limitBytes ? 'Prepare original file' : `Compress to ≤ ${settings.uploadLimitMB} MB` }}
               </button>
             </div>
 
@@ -822,6 +724,8 @@ onBeforeUnmount(() => {
           </section>
           <ResultCard
             :blob="compressor.result.value"
+            :limitMB="settings.uploadLimitMB"
+            :busy="compressor.busy.value || recording || isFinalizing"
             label="aepms-compressed"
             :notice="compressor.notice.value"
             @discard="compressor.result.value = null"
@@ -837,11 +741,47 @@ onBeforeUnmount(() => {
       :open="settingsOpen"
       :settings="settings"
       :cameras="capture.cameras.value"
-      :recording="recording"
-      :camera-running="cameraEnabled"
+      :recording="settingsLocked"
       :effective-kbps="Math.round(capture.videoBps.value / 1000)"
-      @close="settingsOpen = false"
+      @close="applySettings"
+      @remember-change="changeRememberCamera"
       @apply="applySettings"
-    />
+    >
+      <template #live-controls>
+        <div v-if="cameraEnabled" class="space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button class="button-secondary" type="button" :disabled="settingsLocked" @click="restartCamera"><RotateCcw :size="15" /> Restart camera</button>
+              <button
+                v-if="capture.torchAvailable.value"
+                class="button-quiet"
+                type="button"
+                @click="capture.toggleTorch"
+              >
+                <Flashlight
+                  v-if="capture.torchOn.value"
+                  :size="15"
+                /><FlashlightOff v-else :size="15" />{{
+                  capture.torchOn.value ? "Torch on" : "Torch off"
+                }}
+              </button>
+            </div>
+
+            <label
+              v-if="capture.zoomRange.value"
+              class="flex items-center gap-2 mt-3 text-slate-400 text-xs"
+              ><ZoomIn :size="15" class="shrink-0" /><span class="min-w-9"
+                >{{ capture.zoom.value.toFixed(1) }}x</span
+              ><input
+                type="range"
+                class="flex-1 accent-emerald-400"
+                :min="capture.zoomRange.value.min"
+                :max="capture.zoomRange.value.max"
+                :step="capture.zoomRange.value.step || 0.1"
+                :value="capture.zoom.value"
+                @input="capture.setZoom($event.target.value)"
+            /></label>
+        </div>
+      </template>
+    </SettingsPanel>
   </div>
 </template>

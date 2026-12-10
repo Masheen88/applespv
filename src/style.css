@@ -449,3 +449,58 @@ body {
   .camera-metrics { padding-top: 10px; padding-bottom: 11px; }
   .help-tip-content { max-width: calc(100vw - 26px); }
 }
+
+/* Keep preference switches in Settings, with an accessible native checkbox. */
+.settings-switch {
+  appearance: none;
+  position: relative;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid #526275;
+  background: #263549;
+  cursor: pointer;
+  transition: background .15s ease;
+}
+.settings-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  transition: transform .15s ease;
+}
+.settings-switch:checked { background: #54e6b4; border-color: #54e6b4; }
+.settings-switch:checked::after { transform: translateX(18px); background: #07382c; }
+.settings-switch:focus-visible { outline: 2px solid #54e6b4; outline-offset: 3px; }
+.settings-switch:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Normal phone preview is compact; fullscreen keeps the original viewport layout. */
+.camera-placeholder { padding-top: 42px; padding-bottom: 64px; }
+.camera-off .camera-placeholder { padding-bottom: 8px; }
+.camera-primary:not(.camera-immersive).camera-off .camera-frame { height: clamp(160px, 23dvh, 245px); }
+@media (max-width: 919px) {
+  .camera-primary:not(.camera-immersive) .camera-frame { height: clamp(205px, 29dvh, 285px); }
+  .camera-primary:not(.camera-immersive) .camera-control-dock { padding: 12px 6px 5px; }
+  .camera-primary:not(.camera-immersive) .camera-action { min-height: 48px; }
+  .camera-primary:not(.camera-immersive) .camera-top-hud { padding: 6px; }
+  .camera-primary:not(.camera-immersive) .camera-result-callout { top: 53px; }
+  .camera-primary:not(.camera-immersive) .camera-metrics { padding: 8px 12px; }
+  .camera-primary:not(.camera-immersive).camera-off .camera-metrics { display: none; }
+}
+@media (max-width: 919px) and (max-height: 620px) {
+  .camera-primary:not(.camera-immersive) .camera-frame { height: clamp(170px, 33dvh, 205px); }
+  .camera-primary:not(.camera-immersive).camera-off .camera-frame { height: 150px; }
+  .camera-primary:not(.camera-immersive) .camera-placeholder p { display: none; }
+}
+
+/* A saved take remains accessible even when the technician closes the camera. */
+@media (max-width: 919px) {
+  .camera-primary:not(.camera-immersive).camera-off-with-take .camera-placeholder p { display: none; }
+  .camera-primary:not(.camera-immersive).camera-off-with-take .camera-placeholder > div:first-child { display: none; }
+  .camera-primary:not(.camera-immersive).camera-off-with-take .camera-placeholder > div:nth-child(2) { display: none; }
+}

@@ -1,13 +1,17 @@
+import { DEFAULT_UPLOAD_LIMIT_MB, normalizeUploadLimitMB } from './media.js';
+
 // Keep persisted preferences separate from Vue so storage behavior can be tested
 // without a browser, and old app settings can migrate safely.
 export const SETTINGS_KEY = 'spv-capture-v2';
 
 export const DEFAULT_SETTINGS = {
+  uploadLimitMB: DEFAULT_UPLOAD_LIMIT_MB,
   targetMinutes: 5,
   resolution: '1280x720',
   fps: 30,
   cameraId: '',
-  // Off by default for new visitors. An explicit camera enable remembers ON.
+  // Camera state is opt-in; old automatic ON values do not constitute consent.
+  rememberCameraState: false,
   autoOpenCamera: false,
   microphone: true,
   mode: 'auto', // auto or custom bitrate
@@ -30,16 +34,34 @@ export function readLocalSettings(storage) {
     ...DEFAULT_SETTINGS,
     ...saved,
     // Do not interpret old non-boolean values as consent to auto-open.
-    autoOpenCamera: saved.autoOpenCamera === true,
+    uploadLimitMB: normalizeUploadLimitMB(saved.uploadLimitMB),
+    rememberCameraState: saved.rememberCameraState === true,
+    autoOpenCamera: saved.rememberCameraState === true && saved.autoOpenCamera === true,
     address: { ...DEFAULT_SETTINGS.address, ...address },
   };
 }
 
 export function writeLocalSettings(storage, settings) {
   try {
-    storage?.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    storage?.setItem(SETTINGS_KEY, JSON.stringify({
+      ...settings,
+      uploadLimitMB: normalizeUploadLimitMB(settings.uploadLimitMB),
+      rememberCameraState: settings.rememberCameraState === true,
+      autoOpenCamera: settings.rememberCameraState === true && settings.autoOpenCamera === true,
+    }));
     return !!storage;
   } catch { /* Browsers may block storage or run out of quota. */
     return false;
   }
+}
+
+// Enabling remembering captures the current camera state; disabling forgets it.
+export function setRememberCameraState(settings, enabled, cameraRunning) {
+  settings.rememberCameraState = enabled === true;
+  settings.autoOpenCamera = settings.rememberCameraState && cameraRunning === true;
+}
+
+// A manually opened camera must not opt the technician into automatic startup.
+export function rememberCameraChoice(settings, cameraRunning) {
+  settings.autoOpenCamera = settings.rememberCameraState === true && cameraRunning === true;
 }

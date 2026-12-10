@@ -1,5 +1,5 @@
 import { onBeforeUnmount, ref } from 'vue';
-import { LIMIT_BYTES, clamp, preferredMime, readVideoMetadata } from '../lib/media.js';
+import { uploadLimitBytes, clamp, preferredMime, readVideoMetadata } from '../lib/media.js';
 import { createCompressionPlan } from '../lib/compressionPlan.js';
 
 /**
@@ -85,6 +85,9 @@ export function useCompressor(settings) {
     statusDetail.value = '';
     plan.value = null;
     sourceLabel.value = name || source.name || 'Video';
+    // Snapshot preferences so a running conversion uses one consistent budget.
+    const jobSettings = { ...settings };
+    const maxBytes = uploadLimitBytes(jobSettings.uploadLimitMB);
     const job = { controller: new AbortController() };
     activeJob = job;
     busy.value = true;
@@ -92,12 +95,12 @@ export function useCompressor(settings) {
 
     try {
       // Keep original audio/container/quality when the video already fits.
-      if (!force && source.size <= LIMIT_BYTES) {
+      if (!force && source.size <= maxBytes) {
         result.value = source;
         outputMime.value = source.type;
         progress.value = 100;
         stage.value = 'done';
-        notice.value = 'Already within 50 MB. Original file kept without re-encoding.';
+        notice.value = 'Original file kept without re-encoding.';
         return;
       }
       if (!supported) throw new Error('This browser does not support local video re-encoding. Try a current Safari or Chrome browser.');
@@ -105,7 +108,7 @@ export function useCompressor(settings) {
       const sourceMeta = source === file.value && metadata.value
         ? metadata.value : await bounded(readVideoMetadata(source), 20_000, 'Reading video details', job.controller.signal);
       assertNotCancelled(job.controller.signal);
-      const nextPlan = createCompressionPlan(sourceMeta, settings);
+      const nextPlan = createCompressionPlan(sourceMeta, jobSettings);
       plan.value = nextPlan;
       remainingSeconds.value = nextPlan.estimatedSeconds;
       statusDetail.value = `Preparing ${nextPlan.dimensions.width}×${nextPlan.dimensions.height} video · ${nextPlan.fps} FPS`;
@@ -123,8 +126,8 @@ export function useCompressor(settings) {
       });
       assertNotCancelled(job.controller.signal);
       if (!output.blob.size) throw new Error('The browser produced an empty video. No original footage was changed.');
-      if (output.blob.size > LIMIT_BYTES) {
-        throw new Error(`This browser encoded ${Math.round(output.blob.size / 1_000_000)} MB despite the lower bitrate request. The original remains safe; select 240p in Settings or use a desktop encoder for this clip.`);
+      if (output.blob.size > nextPlan.maxBytes) {
+        throw new Error(`This browser encoded ${Math.round(output.blob.size / 1_000_000)} MB, above the ${nextPlan.maxBytes / 1_000_000} MB target, despite the lower bitrate request. The original remains safe; select 240p in Settings or use a desktop encoder for this clip.`);
       }
       result.value = output.blob;
       outputMime.value = output.blob.type;

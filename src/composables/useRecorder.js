@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { AUDIO_BPS, LIMIT_BYTES, preferredMime, suggestedVideoBitrate } from '../lib/media.js';
+import { AUDIO_BPS, uploadLimitBytes, preferredMime, suggestedVideoBitrate } from '../lib/media.js';
 
 export function useRecorder(settings) {
   const previewEl = ref(null);
@@ -39,8 +39,8 @@ export function useRecorder(settings) {
   const recording = computed(() => status.value === 'recording' || status.value === 'paused');
   const videoBps = computed(() => settings.mode === 'custom'
     ? Math.max(160, Number(settings.manualKbps) || 1200) * 1000
-    : suggestedVideoBitrate(settings.targetMinutes, settings.microphone));
-  const progress = computed(() => Math.min(100, (bytes.value / LIMIT_BYTES) * 100));
+    : suggestedVideoBitrate(settings.targetMinutes, settings.microphone, settings.uploadLimitMB));
+  const progress = computed(() => Math.min(100, (bytes.value / uploadLimitBytes(settings.uploadLimitMB)) * 100));
 
   function updateTime() {
     if (!startedAt) return;
@@ -48,7 +48,7 @@ export function useRecorder(settings) {
     elapsed.value = Math.max(0, (Date.now() - startedAt - pausedTotal - currentPause) / 1000);
 
     // IMPORTANT: recording is intentionally uncapped.
-    // The 50 MB value is an output/upload target only. Safari may delay
+    // The selected size is an output/upload target only. Safari may delay
     // ondataavailable events, so neither elapsed-time estimates nor emitted
     // chunk sizes are allowed to stop an active recording.
   }
@@ -223,7 +223,7 @@ export function useRecorder(settings) {
 
       // Real-time encoding: ondataavailable contains already-compressed chunks.
       // Keep collecting regardless of size. If the completed recording is over
-      // 50 MB, the user can run it through the local compressor afterward.
+      // the selected target, the user can run it through the local compressor afterward.
     };
     recorder.onerror = (event) => {
       error.value = `Recording failed: ${event.error?.message || 'Encoder error'}`;
@@ -258,8 +258,8 @@ export function useRecorder(settings) {
       result.value = blob.size ? blob : null;
       resultMime.value = blob.type;
       parts = []; // Avoid retaining every chunk in addition to the final blob.
-      if (blob.size > LIMIT_BYTES) {
-        hint.value = 'Recording is complete and exceeds the 50 MB output target. Your full recording was preserved — use Compress ≤ 50 MB below before uploading.';
+      if (blob.size > uploadLimitBytes(settings.uploadLimitMB)) {
+        hint.value = 'Your full recording was preserved. Check the result card for upload readiness.';
       } else if (stopReason) {
         hint.value = stopReason;
       }

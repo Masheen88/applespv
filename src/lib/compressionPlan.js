@@ -1,8 +1,8 @@
-import { AUDIO_BPS, LIMIT_BYTES, clamp, scaledDimensions } from './media.js';
+import { AUDIO_BPS, LIMIT_BYTES, uploadLimitBytes, clamp, scaledDimensions } from './media.js';
 
 // MediaRecorder bitrate requests are estimates, not hard byte caps. Planning
 // conservatively is the only portable single-pass approach in mobile browsers.
-export const SINGLE_PASS_TARGET_BYTES = 42_500_000;
+export const SINGLE_PASS_TARGET_BYTES = Math.floor(LIMIT_BYTES * 0.85);
 export const MAX_OUTPUT_BYTES = LIMIT_BYTES;
 const MIN_VIDEO_BPS = 65_000;
 const MIN_AUDIO_BPS = 24_000;
@@ -28,7 +28,10 @@ export function createCompressionPlan(meta, settings = {}) {
     throw new Error('Video duration or dimensions are unavailable. Try a different browser-supported MP4 or MOV.');
   }
 
-  const totalBps = Math.floor(SINGLE_PASS_TARGET_BYTES * 8 / duration);
+  const maxBytes = uploadLimitBytes(settings.uploadLimitMB);
+  // Preserve 15% encoder/container headroom at every selected limit.
+  const targetBytes = Math.floor(maxBytes * 0.85);
+  const totalBps = Math.floor(targetBytes * 8 / duration);
   if (totalBps < MIN_VIDEO_BPS + MIN_AUDIO_BPS) {
     throw new Error('This clip is too long to fit reliably in one browser compression pass. Split it into shorter clips or use a desktop encoder.');
   }
@@ -52,7 +55,7 @@ export function createCompressionPlan(meta, settings = {}) {
 
   return {
     duration, dimensions: chosen.dimensions, fps, videoBps, audioBps,
-    targetBytes: SINGLE_PASS_TARGET_BYTES, maxBytes: MAX_OUTPUT_BYTES,
+    targetBytes, maxBytes,
     estimatedSeconds: Math.ceil(duration),
   };
 }
